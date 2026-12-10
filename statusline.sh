@@ -9,7 +9,7 @@ if [ -z "$input" ]; then
     exit 0
 fi
 
-# Threshold single-source: the [1M] badge and the jq window default below both need the
+# Threshold single-source: the context-size badge and the jq window default below both need the
 # "standard" (non-1M) model window. Prefer _lib/ctx-thresholds.sh (CTX_STD_MODEL_WINDOW)
 # when present; otherwise fall back to 200k so this runs standalone (installs without the
 # lib). Capture the raw env override first — the WIN>CTX guard needs the value Claude Code
@@ -37,7 +37,7 @@ c_coral='\033[38;2;230;175;130m'           # output style — warm peach (low-fr
 c_rate_5h='\033[38;2;255;140;50m'          # 5H icon — neon orange
 c_rate_7d='\033[38;2;80;160;255m'          # 7D icon — cool blue
 c_session='\033[38;2;150;200;255m'         # session elapsed — soft sky blue
-c_ctx_1m='\033[1;38;2;100;220;255m'        # 1M context badge — bright cyan
+c_ctx_1m='\033[1;38;2;100;220;255m'        # context-size badge — bright cyan
 c_win_mismatch='\033[1;38;2;255;40;40m'    # WINDOW override > model's real window — red warning
 c_cache_good='\033[38;2;100;220;130m'      # cache hit ≥90% — soft green
 c_cache_mid='\033[38;2;255;210;0m'         # cache hit 60-89% — yellow
@@ -278,8 +278,22 @@ done
 ctx_meter+="${reset}"
 
 line1="${c_model}${model_icon} ${model_name}${reset}"
-if [[ "$ctx_size" =~ ^[0-9]+$ ]] && [ "$ctx_size" -gt "$std_model_window" ]; then
-    line1+=" ${c_ctx_1m}[1M]${reset}"
+# context_window_size is the model's full window, but used_percentage counts against the
+# auto-compact window (Claude Code 2.1.336+), which the JSON doesn't expose. Derive it from
+# tokens / percentage, rounded to 50k, so the badge matches the percentage beside it. Below
+# 10% the integer percentage is too coarse to derive from, so show no badge.
+ctx_tokens=$(( cache_input + cache_creation + cache_read ))
+if [[ "$ctx_size" =~ ^[0-9]+$ ]] && [ "$ctx_size" -gt "$std_model_window" ] \
+    && [ "$ctx_tokens" -gt 0 ] && [ "$ctx_pct" -ge 10 ]; then
+    ctx_window=$(( (ctx_tokens * 100 / ctx_pct + 25000) / 50000 * 50000 ))
+    # Within 10% of the full window is rounding error: no smaller auto-compact window.
+    [ "$ctx_window" -ge $(( ctx_size * 9 / 10 )) ] && ctx_window=$ctx_size
+    if [ "$ctx_window" -ge 1000000 ]; then
+        ctx_label="$(( ctx_window / 1000000 ))M"
+    else
+        ctx_label="$(( ctx_window / 1000 ))k"
+    fi
+    line1+=" ${c_ctx_1m}[${ctx_label}]${reset}"
 fi
 # Window-mismatch warning (belt-and-suspenders): an env-overridden auto-compact window
 # larger than the model's real window (e.g. after switching off a 1M model) would trigger
