@@ -22,7 +22,7 @@ Claude Code 允許你用一個吃 stdin JSON、吐 stdout 文字的指令客製�
 ### 顯示內容
 
 **第 1 行**
-- Model 名稱，超過 200k context 時加上 `[1M]` 徽章
+- Model 名稱，模型 context 超過 200k 時加上自動壓縮上限徽章（如 `[400k]`、`[1M]`；由用量反推，估算不準時不顯示：低於 10% 不顯示，較大的上限較晚出現，`[1M]` 約從 20% 起）
 - Context meter（5 格圖示，每格 20%）+ 百分比，顏色隨用量由綠轉紅
 - 當前目錄名 + git branch（dirty 時加 `*`）
 - Worktree 標記 `[WT]` / `[WT:<name>]`
@@ -133,7 +133,7 @@ Claude Code lets you customize the statusline with a command that reads session 
 ### What it shows
 
 **Line 1**
-- Model name, with a `[1M]` badge when the context window exceeds 200k
+- Model name, with a badge for the auto-compact window (e.g. `[400k]`, `[1M]`) when the model's context window exceeds 200k; derived from usage, so hidden while the estimate is unreliable: below 10%, and later for large windows (`[1M]` from ~20%)
 - Context meter (5 glyphs, 20% each) + percentage, green→red by usage
 - Current directory + git branch (with `*` when dirty)
 - Worktree marker `[WT]` / `[WT:<name>]`
