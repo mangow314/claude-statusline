@@ -37,7 +37,7 @@ c_coral='\033[38;2;230;175;130m'           # output style — warm peach (low-fr
 c_rate_5h='\033[38;2;255;140;50m'          # 5H icon — neon orange
 c_rate_7d='\033[38;2;80;160;255m'          # 7D icon — cool blue
 c_session='\033[38;2;150;200;255m'         # session elapsed — soft sky blue
-c_ctx_1m='\033[1;38;2;100;220;255m'        # context-size badge — bright cyan
+c_ctx_badge='\033[1;38;2;100;220;255m'     # context-size badge — bright cyan
 c_win_mismatch='\033[1;38;2;255;40;40m'    # WINDOW override > model's real window — red warning
 c_cache_good='\033[38;2;100;220;130m'      # cache hit ≥90% — soft green
 c_cache_mid='\033[38;2;255;210;0m'         # cache hit 60-89% — yellow
@@ -280,20 +280,29 @@ ctx_meter+="${reset}"
 line1="${c_model}${model_icon} ${model_name}${reset}"
 # context_window_size is the model's full window, but used_percentage counts against the
 # auto-compact window (Claude Code 2.1.336+), which the JSON doesn't expose. Derive it from
-# tokens / percentage, rounded to 50k, so the badge matches the percentage beside it. Below
-# 10% the integer percentage is too coarse to derive from, so show no badge.
+# tokens / percentage, rounded to 50k, so the badge matches the percentage beside it. When the
+# integer percentage is too coarse for that (below 10%, or large windows at low usage), show no
+# badge rather than a wrong one.
+[[ "$cache_input"    =~ ^[0-9]+$ ]] || cache_input=0
+[[ "$cache_creation" =~ ^[0-9]+$ ]] || cache_creation=0
+[[ "$cache_read"     =~ ^[0-9]+$ ]] || cache_read=0
 ctx_tokens=$(( cache_input + cache_creation + cache_read ))
 if [[ "$ctx_size" =~ ^[0-9]+$ ]] && [ "$ctx_size" -gt "$std_model_window" ] \
     && [ "$ctx_tokens" -gt 0 ] && [ "$ctx_pct" -ge 10 ]; then
-    ctx_window=$(( (ctx_tokens * 100 / ctx_pct + 25000) / 50000 * 50000 ))
-    # Within 10% of the full window is rounding error: no smaller auto-compact window.
-    [ "$ctx_window" -ge $(( ctx_size * 9 / 10 )) ] && ctx_window=$ctx_size
-    if [ "$ctx_window" -ge 1000000 ]; then
-        ctx_label="$(( ctx_window / 1000000 ))M"
-    else
-        ctx_label="$(( ctx_window / 1000 ))k"
+    ctx_est=$(( ctx_tokens * 100 / ctx_pct ))
+    # ±0.5% rounding error is ctx_est/(2*ctx_pct); keep it under half a 50k step.
+    [ "$ctx_est" -lt $(( ctx_pct * 50000 )) ] || ctx_est=0
+    ctx_window=$(( (ctx_est + 25000) / 50000 * 50000 ))
+    if [ "$ctx_window" -gt 0 ]; then
+        # Within 10% of the full window is rounding error: no smaller auto-compact window.
+        [ "$ctx_window" -ge $(( ctx_size * 9 / 10 )) ] && ctx_window=$ctx_size
+        if [ "$ctx_window" -ge 1000000 ]; then
+            ctx_label="$(( ctx_window / 1000000 ))M"
+        else
+            ctx_label="$(( ctx_window / 1000 ))k"
+        fi
+        line1+=" ${c_ctx_badge}[${ctx_label}]${reset}"
     fi
-    line1+=" ${c_ctx_1m}[${ctx_label}]${reset}"
 fi
 # Window-mismatch warning (belt-and-suspenders): an env-overridden auto-compact window
 # larger than the model's real window (e.g. after switching off a 1M model) would trigger
@@ -370,9 +379,6 @@ fi
 # Cache hit ratio from the most recent API call. Skipped before the first API
 # response (all three counters are 0) to avoid misleading "0%" early in the session.
 # Ratio = cache_read / (input + cache_creation + cache_read).
-[[ "$cache_input"    =~ ^[0-9]+$ ]] || cache_input=0
-[[ "$cache_creation" =~ ^[0-9]+$ ]] || cache_creation=0
-[[ "$cache_read"     =~ ^[0-9]+$ ]] || cache_read=0
 cache_total=$(( cache_input + cache_creation + cache_read ))
 if [ "$cache_total" -gt 0 ]; then
     cache_pct=$(( cache_read * 100 / cache_total ))
